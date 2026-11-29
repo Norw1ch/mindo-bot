@@ -362,18 +362,21 @@ function withCur(move, cur) {
   return move;
 }
 
-function saveMove(move) {
+// withAccounts — вместе с операцией сохранить и балансы (например, в баланс добавилась валюта)
+function saveMove(move, withAccounts = false) {
   const route = currentRoute();
   route.page = 0;
   flash = new Set([move.id, 'total']);
-  return commit(() => {
+  return commit(async () => {
     moves.items.push(move);
-    return moves.save();
+    await moves.save();
+    if (withAccounts) await accounts.save();
   });
 }
 
-// Пополнить или снять. На «Общем балансе» спрашиваем, какой баланс и валюту,
-// на балансе с несколькими валютами — какую валюту
+// Пополнить или снять. На «Общем балансе» спрашиваем, какой баланс и валюту.
+// На балансе пополнить можно в любой валюте (новая сразу появится на карточке),
+// а снять — только из тех, что в нём есть
 async function askMove(k, title) {
   const id = currentRoute().acc;
   const curs = id ? accCurrencies(id) : null;
@@ -382,6 +385,8 @@ async function askMove(k, title) {
   if (!id) {
     picks = [walletPick(t('Баланс'), `${lastPaidFrom()}|UAH`)];
     sign = oneCurrencySign();
+  } else if (k === 'in') {
+    picks = [currencyPick(Object.keys(CURRENCIES), curs[0])];
   } else if (curs.length > 1) {
     picks = [currencyPick(curs)];
   } else {
@@ -391,7 +396,14 @@ async function askMove(k, title) {
   if (!res) return;
   const [amount, note, day, picked] = res;
   const target = id ? { acc: id, cur: picked || curs[0] } : walletOf(picked);
-  await saveMove(withCur({ id: newId(), k, acc: target.acc, a: parseAmount(amount), t: dayMoment(day), n: note }, target.cur));
+  const move = withCur({ id: newId(), k, acc: target.acc, a: parseAmount(amount), t: dayMoment(day), n: note }, target.cur);
+  // Пополнил в новой валюте — она остаётся в балансе, даже когда в ней снова будет 0
+  const fresh = id && !curs.includes(target.cur);
+  if (fresh) {
+    const acc = findAccount(id);
+    acc.curs = [...(acc.curs || []), target.cur];
+  }
+  await saveMove(move, fresh);
 }
 
 // Сколько на самом деле: 0 — тоже правильный ответ
