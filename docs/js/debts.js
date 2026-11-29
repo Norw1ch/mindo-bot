@@ -268,7 +268,7 @@ async function askPay(d, all) {
     }],
     date: dayKey(),
     picks: uahAccounts().length
-      ? [accountPick(t(out ? 'Откуда списать' : 'Куда зачислить'), lastPaidFrom(), t(out ? 'Не списывать' : 'Не зачислять'), true)]
+      ? [accountPick(t(out ? 'Откуда списать' : 'Куда зачислить'), lastPaidFrom(), t(out ? 'Не списывать' : 'Не зачислять'))]
       : [],
   });
   if (!res) return;

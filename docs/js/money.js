@@ -558,7 +558,7 @@ Object.assign(actions, {
         { placeholder: t('Комментарий — необязательно'), max: NOTE_MAX, optional: true },
       ],
       date: dayKey(),
-      picks: uahAccounts().length ? [accountPick(t('Откуда списать'), lastPaidFrom() || 'none', t('Не списывать'), true)] : [],
+      picks: uahAccounts().length ? [accountPick(t('Откуда списать'), lastPaidFrom() || 'none', t('Не списывать'))] : [],
     });
     if (!res) return;
     const catId = await pickCat(t('Категория'), null);
@@ -649,7 +649,7 @@ Object.assign(actions, {
   // С какого баланса списан расход: баланс пересчитается сам
   'exp-account': async ({ id }) => {
     const e = expenses.find(id);
-    const { title, value, options } = accountPick(t('Откуда списать'), e.b || 'none', t('Не списывать'), true);
+    const { title, value, options } = accountPick(t('Откуда списать'), e.b || 'none', t('Не списывать'));
     const picked = await choose({ title, options: options.map((o) => ({ ...o, checked: o.key === value })) });
     if (!picked || picked === value) return;
     flash = 'acc:' + id;
