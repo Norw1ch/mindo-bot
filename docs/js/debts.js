@@ -267,8 +267,8 @@ async function askPay(d, all) {
       check: (text) => checkAmount(text) || (parseAmount(text) > left ? t('Больше, чем осталось: {0}', formatMoney(left)) : null),
     }],
     date: dayKey(),
-    picks: accounts.items.length
-      ? [accountPick(t(out ? 'Откуда списать' : 'Куда зачислить'), lastPaidFrom(), t(out ? 'Не списывать' : 'Не зачислять'))]
+    picks: uahAccounts().length
+      ? [accountPick(t(out ? 'Откуда списать' : 'Куда зачислить'), lastPaidFrom(), t(out ? 'Не списывать' : 'Не зачислять'), true)]
       : [],
   });
   if (!res) return;

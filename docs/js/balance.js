@@ -3,10 +3,12 @@
 // Страница «Баланс» в «Финансах»: свои балансы, пополнение, снятие, переводы, история операций
 
 // ---------- Данные ----------
-// accounts.items: [{id, name, at}] — балансы, пачками в ключах acc_0, acc_1, …
-// moves.items: [{id, k, acc, to, a, t, n}] — операции, пачками в ключах mov_0, mov_1, …
+// accounts.items: [{id, name, at, cur}] — балансы, пачками в ключах acc_0, acc_1, …
+//   cur — валюта (USD, EUR, PLN); нет — гривна. Все суммы баланса — в его валюте
+// moves.items: [{id, k, acc, to, a, a2, t, n}] — операции, пачками в ключах mov_0, mov_1, …
 //   k — вид: start (начальная сумма), in (пополнение), out (снятие), move (перевод acc → to),
-//   fix (поправка до точной суммы, a со знаком); a — копейки, t — когда, n — комментарий
+//   fix (поправка до точной суммы, a со знаком); a — копейки, t — когда, n — комментарий;
+//   a2 — сколько пришло на to, если валюты разные (обмен)
 // Сумма нигде не хранится: баланс — это его операции минус расходы, списанные с него (e.b),
 // и плюс-минус возвраты долгов через него (p.b, debts.js). Поэтому изменённый или удалённый
 // расход или возврат сразу отражается на балансе
@@ -31,9 +33,29 @@ function accountName(id) {
   return acc ? esc(acc.name) : '';
 }
 
-// На сколько операция меняет этот баланс
+// Валюта баланса; у старых и гривневых она не записана
+function accCur(id) {
+  const acc = findAccount(id);
+  return (acc && acc.cur) || 'UAH';
+}
+
+function curSign(cur) {
+  return CURRENCIES[cur].sign;
+}
+
+// Расходы и возвраты долгов в гривнах — списывать их можно только с гривневых балансов
+function uahAccounts() {
+  return accounts.items.filter((acc) => accCur(acc.id) === 'UAH');
+}
+
+// Все балансы в одной валюте — тогда в окне ввода можно сразу написать её знак
+function oneCurrency() {
+  return new Set(accounts.items.map((acc) => accCur(acc.id))).size <= 1;
+}
+
+// На сколько операция меняет этот баланс. При обмене на баланс to приходит a2 в его валюте
 function moveDelta(m, id) {
-  if (m.k === 'move') return m.to === id ? m.a : m.acc === id ? -m.a : 0;
+  if (m.k === 'move') return m.to === id ? (m.a2 || m.a) : m.acc === id ? -m.a : 0;
   if (m.acc !== id) return 0;
   return m.k === 'out' ? -m.a : m.a;
 }
@@ -44,8 +66,21 @@ function balanceOf(id) {
   return moved - sum(expenses.items.filter((e) => e.b === id)) + repaid;
 }
 
-function totalBalance() {
-  return accounts.items.reduce((total, acc) => total + balanceOf(acc.id), 0);
+// Сумма всех балансов в одной валюте (по умолчанию — в гривнах)
+function totalBalance(cur = 'UAH') {
+  return accounts.items.filter((acc) => accCur(acc.id) === cur).reduce((total, acc) => total + balanceOf(acc.id), 0);
+}
+
+// Другие валюты, в которых есть балансы: [{ cur, kop }] — в порядке доллар, евро, злотый
+function otherTotals() {
+  return Object.keys(CURRENCIES)
+    .filter((cur) => cur !== 'UAH' && accounts.items.some((acc) => accCur(acc.id) === cur))
+    .map((cur) => ({ cur, kop: totalBalance(cur) }));
+}
+
+// Все деньги одной строкой: «4 700 ₴ · 250 $»
+function totalsText() {
+  return [formatMoney(totalBalance()), ...otherTotals().map((o) => formatMoney(o.kop, o.cur))].join(' · ');
 }
 
 // Что происходило с балансом (или со всеми): операции, списанные расходы и возвраты долгов, свежие сверху
@@ -63,11 +98,22 @@ function lastPaidFrom() {
   return paid.length ? paid[0].b : '';
 }
 
-// Строка выбора баланса в окне ввода. none — подпись пункта «без баланса», если он нужен
-function accountPick(title, value, none) {
-  const options = accounts.items.map((acc) => ({ key: acc.id, label: acc.name }));
+// Строка выбора баланса в окне ввода. none — подпись пункта «без баланса», если он нужен;
+// uah — только гривневые балансы. У балансов в другой валюте рядом с названием её знак
+function accountPick(title, value, none, uah = false) {
+  const list = uah ? uahAccounts() : accounts.items;
+  const options = list.map((acc) => ({
+    key: acc.id,
+    label: accCur(acc.id) === 'UAH' ? acc.name : `${acc.name} · ${curSign(accCur(acc.id))}`,
+  }));
   if (none) options.push({ key: 'none', label: none });
-  return { title, value: value || options[0].key, options };
+  return { title, value: options.some((o) => o.key === value) ? value : options[0].key, options };
+}
+
+// Строка выбора валюты для нового баланса
+function currencyPick() {
+  const options = Object.entries(CURRENCIES).map(([key, c]) => ({ key, label: `${t(c.name)} · ${c.sign}` }));
+  return { title: t('Валюта'), value: 'UAH', options };
 }
 
 function confirmDeleteMove() {
@@ -88,7 +134,7 @@ async function deleteAccountData(id) {
   moves.items = moves.items.filter((m) => m.acc === id ? m.k === 'move' : true).map((m) => {
     if (m.k !== 'move' || (m.acc !== id && m.to !== id)) return m;
     const other = m.acc === id ? m.to : m.acc;
-    return { id: m.id, k: m.acc === id ? 'in' : 'out', acc: other, a: m.a, t: m.t, n: m.n };
+    return { id: m.id, k: m.acc === id ? 'in' : 'out', acc: other, a: m.acc === id ? (m.a2 || m.a) : m.a, t: m.t, n: m.n };
   });
   expenses.items.filter((e) => e.b === id).forEach((e) => { delete e.b; });
   debtPays(id).forEach(({ pay }) => { delete pay.b; });
@@ -106,9 +152,9 @@ const MOVE_TITLES = {
 };
 const MOVE_SIGNS = { start: '+', in: '+', out: '−', move: '→', fix: '=' };
 
-// «+1 000 ₴», «−250 ₴»
-function signedMoney(kop) {
-  return `${kop < 0 ? '−' : '+'}${formatMoney(Math.abs(kop))}`;
+// «+1 000 ₴», «−250 $»
+function signedMoney(kop, cur) {
+  return `${kop < 0 ? '−' : '+'}${formatMoney(Math.abs(kop), cur)}`;
 }
 
 // Лента: «Общий баланс», свои балансы и круглый плюсик
@@ -125,7 +171,12 @@ function accountChipsHtml(route) {
 
 function balanceCardHtml(route) {
   const acc = findAccount(route.acc);
-  const total = formatMoney(acc ? balanceOf(acc.id) : totalBalance());
+  const total = acc ? formatMoney(balanceOf(acc.id), accCur(acc.id)) : formatMoney(totalBalance());
+  // На общем балансе гривны крупно, а другие валюты — столбиком справа, помельче
+  const others = acc ? [] : otherTotals();
+  const othersHtml = others.length
+    ? `<span class="total-other">${others.map((o) => `<span>${formatMoney(o.kop, o.cur)}</span>`).join('')}</span>`
+    : '';
   const count = historyItems(route.acc).length;
   const note = acc
     ? (count ? plural(count, ['операция', 'операции', 'операций']) : t('Операций пока нет'))
@@ -140,7 +191,10 @@ function balanceCardHtml(route) {
     <div class="total-card">
       ${acc ? `<button class="more-btn" data-act="acc-menu" aria-label="${t('Настройки')}">${dots}</button>` : ''}
       <p class="total-head">${acc ? esc(acc.name) : t('Общий баланс')}</p>
-      <b class="total-sum${sumSize(total)}${takeFlash('total') ? ' swap' : ''}">${total}</b>
+      <div class="total-row">
+        <b class="total-sum${sumSize(total)}${takeFlash('total') ? ' swap' : ''}">${total}</b>
+        ${othersHtml}
+      </div>
       <div class="total-foot">
         <span class="total-sub">${note}</span>
         ${net}
@@ -165,15 +219,22 @@ function moveRowHtml(m, route, n) {
   const acc = route.acc;
   const where = m.k === 'move' ? `${accountName(m.acc)} → ${accountName(m.to)}` : acc ? '' : accountName(m.acc);
   const note = [where, m.n ? esc(m.n) : ''].filter(Boolean).join(' · ');
-  // Перевод не меняет общий баланс: в общей истории — просто сумма, без знака
-  const amount = m.k === 'move' && !acc ? formatMoney(m.a) : signedMoney(moveDelta(m, acc || m.acc));
+  const exchange = m.k === 'move' && accCur(m.acc) !== accCur(m.to);
+  // Перевод не меняет общий баланс: в общей истории — просто сумма, без знака; обмен — обе суммы
+  let amount;
+  if (m.k === 'move' && !acc) {
+    const sent = formatMoney(m.a, accCur(m.acc));
+    amount = exchange ? `${sent} → ${formatMoney(m.a2 || m.a, accCur(m.to))}` : sent;
+  } else {
+    amount = signedMoney(moveDelta(m, acc || m.acc), accCur(acc || m.acc));
+  }
   return `
     <div class="swipe${takeFlash(m.id) ? ' appear' : ''}" style="--i:${n}">
       <button class="swipe-del" data-act="swipe-delete" data-kind="move" data-id="${m.id}">${t('Удалить')}</button>
       <div class="row static">
         ${avatar(MOVE_SIGNS[m.k])}
         <span class="title-wrap">
-          <span class="title">${t(MOVE_TITLES[m.k])}</span>
+          <span class="title">${exchange ? t('Обмен') : t(MOVE_TITLES[m.k])}</span>
           ${note ? `<span class="subtitle">${note}</span>` : ''}
         </span>
         <span class="meta amount">${amount}</span>
@@ -224,9 +285,10 @@ function balancePageHtml(route) {
 
 // ---------- Действия ----------
 
-function moveFields() {
+// Поля суммы и комментария. sign — знак валюты в подсказке; нет — просто «Сумма»
+function moveFields(sign) {
   return [
-    { placeholder: t('Сумма, {0}', CURRENCY), max: 14, inputmode: 'decimal', check: checkAmount },
+    { placeholder: sign ? t('Сумма, {0}', sign) : t('Сумма'), max: 14, inputmode: 'decimal', check: checkAmount },
     { placeholder: t('Комментарий — необязательно'), max: NOTE_MAX, optional: true },
   ];
 }
@@ -244,9 +306,10 @@ function saveMove(move) {
 // Пополнить или снять. На «Общем балансе» сначала спрашиваем, какой именно
 async function askMove(k, title) {
   const id = currentRoute().acc;
+  const sign = id || oneCurrency() ? curSign(accCur(id || accounts.items[0].id)) : null;
   const res = await ask({
     title,
-    fields: moveFields(),
+    fields: moveFields(sign),
     date: dayKey(),
     picks: id ? [] : [accountPick(t('Баланс'), lastPaidFrom())],
   });
@@ -279,18 +342,21 @@ Object.assign(actions, {
     softHaptic();
   },
 
-  // Новый баланс: название своё, сумма — сколько там уже есть
+  // Новый баланс: название своё, сумма — сколько там уже есть, валюта — гривна или другая
   'new-account': async () => {
     const res = await ask({
       title: t('Новый баланс'),
       fields: [
         { placeholder: t('Название'), max: ACC_NAME_MAX },
-        { placeholder: t('Сколько там сейчас, {0} — необязательно', CURRENCY), max: 14, inputmode: 'decimal', optional: true, check: checkAmount },
+        { placeholder: t('Сколько там сейчас — необязательно'), max: 14, inputmode: 'decimal', optional: true, check: checkAmount },
       ],
+      picks: [currencyPick()],
     });
     if (!res) return;
-    const acc = { id: newId(), name: res[0], at: Date.now() };
-    const start = parseAmount(res[1]);
+    const [name, startText, cur] = res;
+    const acc = { id: newId(), name, at: Date.now() };
+    if (cur !== 'UAH') acc.cur = cur;
+    const start = parseAmount(startText);
     const route = currentRoute();
     route.acc = acc.id;
     route.page = 0;
@@ -312,7 +378,7 @@ Object.assign(actions, {
     const to = accounts.items.find((acc) => acc.id !== from).id;
     const res = await ask({
       title: t('Перевод'),
-      fields: moveFields(),
+      fields: moveFields(oneCurrency() ? curSign(accCur(from)) : null),
       picks: [accountPick(t('Откуда'), from), accountPick(t('Куда'), to)],
     });
     if (!res) return;
@@ -321,7 +387,22 @@ Object.assign(actions, {
       toast(t('Выбери разные балансы'));
       return;
     }
-    await saveMove({ id: newId(), k: 'move', acc: source, to: target, a: parseAmount(amount), t: Date.now(), n: note });
+    const move = { id: newId(), k: 'move', acc: source, to: target, a: parseAmount(amount), t: Date.now(), n: note };
+    // Валюты разные — это обмен: спрашиваем, сколько пришло
+    if (accCur(source) !== accCur(target)) {
+      const got = await ask({
+        title: t('Обмен'),
+        fields: [{
+          placeholder: t('Сколько пришло на «{0}», {1}', findAccount(target).name, curSign(accCur(target))),
+          max: 14,
+          inputmode: 'decimal',
+          check: checkAmount,
+        }],
+      });
+      if (!got) return;
+      move.a2 = parseAmount(got[0]);
+    }
+    await saveMove(move);
   },
 
   // Меню баланса: точная сумма, название, удаление
@@ -340,7 +421,7 @@ Object.assign(actions, {
       const now = balanceOf(acc.id);
       const res = await ask({
         title: t('Сколько на самом деле'),
-        fields: [{ value: amountText(Math.max(now, 0)), placeholder: t('Сумма, {0}', CURRENCY), max: 14, inputmode: 'decimal', check: checkExact }],
+        fields: [{ value: amountText(Math.max(now, 0)), placeholder: t('Сумма, {0}', curSign(accCur(acc.id))), max: 14, inputmode: 'decimal', check: checkExact }],
       });
       if (!res) return;
       const delta = exactAmount(res[0]) - now;

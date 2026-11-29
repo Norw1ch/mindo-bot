@@ -552,6 +552,14 @@ button.row:active { transform: scale(0.97); }
 .total-sum.long { font-size: 34px; }
 .total-sum.longer { font-size: 27px; }
 .total-sub { display: block; margin-top: 6px; color: var(--muted); font-size: 15px; }
+/* Общий баланс: гривны крупно слева, другие валюты — столбиком справа, помельче.
+   Не влезают в строку — столбик переносится вниз, к правому краю */
+.total-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-top: 8px; }
+.total-row .total-sum { margin-top: 0; }
+.total-other {
+  display: flex; flex-direction: column; align-items: flex-end; margin-left: auto;
+  font-size: 17px; font-weight: 600; line-height: 22px; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
 /* Низ карточки: подпись слева, «с учётом долгов» справа; не влезают в строку — второе переносится */
 .total-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin-top: 6px; }
 .total-foot .total-sub { margin-top: 0; }
@@ -650,12 +658,13 @@ button.row:active { transform: scale(0.97); }
   padding: 14vh 20px 0;
   background: var(--backdrop);
   -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
-  opacity: 0; visibility: hidden;
+  opacity: 0; visibility: hidden; pointer-events: none;
   transition: opacity .3s ease, visibility 0s linear .3s;
 }
 /* Отступ сверху меняется плавно — когда окно поднимается над клавиатурой */
-.sheet.open { opacity: 1; visibility: visible; transition: opacity .3s ease, padding-top .3s var(--soft); }
-.sheet.open.closing { opacity: 0; transition: opacity .25s ease; }
+.sheet.open { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .3s ease, padding-top .3s var(--soft); }
+/* Закрывающееся окно уже не ловит нажатия: экран под ним отвечает сразу */
+.sheet.open.closing { opacity: 0; pointer-events: none; transition: opacity .25s ease; }
 .sheet-box {
   width: 100%; max-width: 400px; padding: 22px 18px 18px; border-radius: var(--r-block);
   background: var(--sheet);
@@ -716,11 +725,12 @@ button.row:active { transform: scale(0.97); }
   display: flex; flex-direction: column; justify-content: flex-end;
   padding: 0 8px calc(8px + var(--safe-b));
   background: var(--backdrop);
-  opacity: 0; visibility: hidden;
+  opacity: 0; visibility: hidden; pointer-events: none;
   transition: opacity .3s ease, visibility 0s linear .3s;
 }
-.choice.open { opacity: 1; visibility: visible; transition: opacity .3s ease; }
-.choice.open.closing { opacity: 0; transition: opacity .3s ease; }
+.choice.open { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .3s ease; }
+/* Закрывающееся меню уже не ловит нажатия: «Сохранить» сразу после выбора срабатывает */
+.choice.open.closing { opacity: 0; pointer-events: none; transition: opacity .3s ease; }
 .choice-box {
   width: 100%; max-width: 520px; margin: 0 auto;
   transform: translateY(110%); transition: transform .45s var(--ease);

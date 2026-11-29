@@ -10,7 +10,14 @@
 //   a — сумма в копейках (целое число, чтобы не было ошибок округления), c — id категории,
 //   t — когда (время в мс), n — комментарий, b — с какого баланса списан (если списан)
 
-const CURRENCY = '₴';
+// Валюты балансов. Расходы и долги — всегда в гривнах
+const CURRENCIES = {
+  UAH: { sign: '₴', name: 'Гривна' },
+  USD: { sign: '$', name: 'Доллар' },
+  EUR: { sign: '€', name: 'Евро' },
+  PLN: { sign: 'zł', name: 'Злотый' },
+};
+const CURRENCY = CURRENCIES.UAH.sign;
 const DEFAULT_CATS = [
   { id: 'food', name: 'Продукты' },
   { id: 'cafe', name: 'Кафе' },
@@ -64,13 +71,13 @@ function checkAmount(text) {
   return parseAmount(text) ? null : t('Введите сумму, например 250 или 99,50');
 }
 
-// 125050 → «1 250,50 ₴»
-function formatMoney(kop) {
+// 125050 → «1 250,50 ₴»; cur — валюта баланса: «250 $»
+function formatMoney(kop, cur = 'UAH') {
   const text = (kop / 100).toLocaleString(locale(), {
     minimumFractionDigits: kop % 100 ? 2 : 0,
     maximumFractionDigits: 2,
   });
-  return `${text.replace('-', '−')} ${CURRENCY}`;
+  return `${text.replace('-', '−')} ${CURRENCIES[cur].sign}`;
 }
 
 // Сумма для правки: «1250,5»
@@ -402,7 +409,7 @@ function finView(route) {
 }
 
 views.money = (route) => `
-  ${headHtml(t('Баланс {0}', formatMoney(totalBalance())), t('Финансы'))}
+  ${headHtml(t('Баланс {0}', totalsText()), t('Финансы'))}
   ${segHtml(FIN_VIEWS.map((v) => ({ ...v, html: t(v.html) })), finView(route), 'set-fin-view', '', 'fin-seg')}
   <div class="fin-body paged">${finBodyHtml(route)}</div>`;
 
@@ -450,7 +457,7 @@ views.expense = (route) => {
         <span class="meta${takeFlash('date:' + e.id) ? ' swap' : ''}">${dayLabel(dayKey(new Date(e.t)))}</span>
         ${CHEVRON}
       </button>
-      ${accounts.items.length ? `<button class="row" data-act="exp-account" data-id="${e.id}">
+      ${uahAccounts().length ? `<button class="row" data-act="exp-account" data-id="${e.id}">
         <span class="title">${t('Откуда списать')}</span>
         <span class="meta${takeFlash('acc:' + e.id) ? ' swap' : ''}">${accountName(e.b) || t('Не списывать')}</span>
         ${CHEVRON}
@@ -551,7 +558,7 @@ Object.assign(actions, {
         { placeholder: t('Комментарий — необязательно'), max: NOTE_MAX, optional: true },
       ],
       date: dayKey(),
-      picks: accounts.items.length ? [accountPick(t('Откуда списать'), lastPaidFrom() || 'none', t('Не списывать'))] : [],
+      picks: uahAccounts().length ? [accountPick(t('Откуда списать'), lastPaidFrom() || 'none', t('Не списывать'), true)] : [],
     });
     if (!res) return;
     const catId = await pickCat(t('Категория'), null);
@@ -642,7 +649,7 @@ Object.assign(actions, {
   // С какого баланса списан расход: баланс пересчитается сам
   'exp-account': async ({ id }) => {
     const e = expenses.find(id);
-    const { title, value, options } = accountPick(t('Откуда списать'), e.b || 'none', t('Не списывать'));
+    const { title, value, options } = accountPick(t('Откуда списать'), e.b || 'none', t('Не списывать'), true);
     const picked = await choose({ title, options: options.map((o) => ({ ...o, checked: o.key === value })) });
     if (!picked || picked === value) return;
     flash = 'acc:' + id;
